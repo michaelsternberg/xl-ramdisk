@@ -252,7 +252,7 @@ print:
 d8name:  .byte  "D8:", EOL
 srcname: .byte  "D1:DUP.SYS", EOL
 dstname: .byte  "D8:DUP.SYS", EOL
-okmsg:   .byte  "D8: RAM DISK READY (~101 SECTORS)", EOL
+okmsg:   .byte  "D8: RAM DISK READY (ABOUT 101 SECTORS)", EOL
 errmsg:  .byte  "RAMDISK ERROR "
 errnum:  .byte  "000", EOL      ; patched at run time (in RAM, file-loaded)
 
