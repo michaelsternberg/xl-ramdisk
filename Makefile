@@ -2,6 +2,9 @@
 
 CA65    ?= ca65
 LD65    ?= ld65
+# DOS 2.5 master disk image (not in the repo: it is Atari's copyrighted
+# software).  DOS.SYS and DUP.SYS are taken from it; dir2atr -b Dos25 only
+# supplies the boot sectors.  Override with: make atr DOSATR=/path/to/dos25.atr
 DOSATR  ?= DOS_25.atr
 
 BUILD   := build
@@ -21,6 +24,12 @@ $(TARGET): $(BUILD)/xlramdisk.o atari-autorun.cfg
 
 $(BUILD):
 	mkdir -p $@
+
+$(DOSATR):
+	@echo "Missing DOS 2.5 disk image '$(DOSATR)'." >&2
+	@echo "Put a DOS 2.5 master disk (with DOS.SYS and DUP.SYS) there," >&2
+	@echo "or run: make atr DOSATR=/path/to/dos25.atr" >&2
+	@false
 
 atr: $(ATR)
 

@@ -82,6 +82,12 @@ much faster. With a cartridge assembler such as MAC/65:
 
 Needs `ca65`/`ld65` (cc65), plus `atr`, `dir2atr` and `atari800` for the disk image and emulator targets.
 
+The disk image and test targets also need a DOS 2.5 master disk image, which
+is not included because DOS 2.5 is Atari's copyrighted software. Put it in
+this directory as `DOS_25.atr` (it is git-ignored), or pass its location with
+`make atr DOSATR=/path/to/dos25.atr`. `DOS.SYS` and `DUP.SYS` are copied from
+it; `dir2atr -b Dos25` only supplies the boot sectors.
+
 ```
 make          # AUTORUN.SYS (loads at $3000-$3197)
 make atr      # xlramdisk.atr: bootable DOS 2.5 + AUTORUN.SYS
