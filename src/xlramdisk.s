@@ -154,6 +154,22 @@ copyloop:
         ldx     #IOCB1
         jsr     close
 
+        ; Leave IOCB #2's FMS file state "read", not "write".  When DOS is
+        ; entered it tries to open D8:MEM.SAV on IOCB #2 and then closes it
+        ; even though the open failed; DOS 2.5's FMS then acts on the stale
+        ; write state from our copy, writing "sector 0" ($4000) and the
+        ; directory entry (DUP.SYS shows 085 sectors).  A read open/close
+        ; on IOCB #2 makes that later close harmless.
+        ldx     #IOCB2
+        lda     #<dstname
+        ldy     #>dstname
+        jsr     setname
+        lda     #4              ; read
+        sta     ICAX1,x
+        jsr     open
+        ldx     #IOCB2
+        jsr     close
+
         ; 4. POKE 5439,56 - DOS now loads DUP.SYS (and MEM.SAV) from D8:
         lda     #'8'
         sta     DUPDRV

@@ -28,6 +28,15 @@ fails. All it then does is `JSR $07E0` (DOS re-init), and that is what activates
 
 If bit 7 of `$070A` is already set, the program does nothing.
 
+After the copy, the program opens and closes `D8:DUP.SYS` for reading on
+IOCB #2. This is needed because of how DOS 2.5 behaves when you type `DOS`:
+it tries to open `D8:MEM.SAV` on IOCB #2 and then closes IOCB #2 even though
+that open failed. The file system then acts on whatever state the last file
+written through IOCB #2 left behind. Without the extra open/close, that close
+writes "sector 0" (`$4000`) and the DUP.SYS directory entry, so DUP.SYS lists
+as `085` sectors instead of `042`. `make test` replays this sequence to check
+for it.
+
 ## Caveats (from the original letter)
 
 - With no real XE banks, the RAM disk sits in main memory at `$4000-$7FFF`.

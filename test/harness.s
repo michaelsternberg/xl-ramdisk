@@ -9,6 +9,7 @@
 ;   +3  len lo/hi, sum lo/hi of D1:DUP.SYS     (+3..+6)
 ;   +7  len lo/hi, sum lo/hi of D8:DUP.SYS     (+7..+10)
 ;   +11 last CIO status
+;   +12 byte at $4000 (RAM-disk "sector 0") after DOS-entry replay
 ;   +16 D8: directory listing text (EOL-separated)
 
 CIOV  = $E456
@@ -43,6 +44,27 @@ test:
         lda     COUNT
         sta     RESULT
         jsr     START
+
+        ; Replay what DOS does on entry: open D8:MEM.SAV (update) on IOCB #2,
+        ; which fails, then close IOCB #2 anyway.  Must not touch D8:.
+        ldx     #$20
+        lda     #<memsav
+        sta     ICBAL,x
+        lda     #>memsav
+        sta     ICBAH,x
+        lda     #12
+        sta     ICAX1,x
+        lda     #0
+        sta     ICAX2,x
+        lda     #3
+        sta     ICCOM,x
+        jsr     CIOV
+        ldx     #$20
+        lda     #$0C
+        sta     ICCOM,x
+        jsr     CIOV
+        lda     $4000
+        sta     RESULT+12
         lda     $070A
         sta     RESULT+1
         lda     $153F
@@ -199,6 +221,7 @@ d1dup:  .byte   "D1:DUP.SYS", $9B
 d8dup:  .byte   "D8:DUP.SYS", $9B
 d8dir:  .byte   "D8:*.*", $9B
 resname:.byte   "D1:RESULT.BIN", $9B
+memsav: .byte   "D8:MEM.SAV", $9B
         .segment "BSS"
 len:    .res    2
 sum:    .res    2

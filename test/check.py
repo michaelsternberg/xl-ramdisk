@@ -12,7 +12,8 @@ checks = [
     ("$153F == '8' (5439)",       res[2] == ord('8')),
     ("D1:DUP.SYS len/sum",        (w(3), w(5)) == want),
     ("D8:DUP.SYS len/sum",        (w(7), w(9)) == want),
-    ("D8: lists DUP.SYS",         "DUP     SYS" in listing),
+    ("D8: lists DUP.SYS 042",     "DUP     SYS 042" in listing),
+    ("DOS-entry replay left D8: alone", res[12] == 0),
 ]
 print(listing.rstrip())
 ok = True
