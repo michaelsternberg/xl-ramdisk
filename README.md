@@ -37,12 +37,46 @@ writes "sector 0" (`$4000`) and the DUP.SYS directory entry, so DUP.SYS lists
 as `085` sectors instead of `042`. `make test` replays this sequence to check
 for it.
 
-## Caveats (from the original letter)
+## Where the RAM disk lives, and why it's in the middle of memory
 
-- With no real XE banks, the RAM disk sits in main memory at `$4000-$7FFF`.
-  Only about **101 sectors** are safe, even though DOS reports 499 free (457
-  after `DUP.SYS`). Programs that use `$4000-$7FFF` will corrupt the RAM disk.
-- The RAM disk is lost at power-off. `AUTORUN.SYS` rebuilds it at every boot.
+DOS 2.5's RAM disk is written for the 130XE. The 130XE has 64K of extra RAM
+that appears in banks of 16K, all through one window at `$4000-$7FFF`; DOS
+picks a bank by writing to PORTB (`$D301`). A stock 800XL has no extra banks,
+so the bank select does nothing and every "bank" is just the ordinary main
+RAM at `$4000-$7FFF`.
+
+Sector N is stored at `$4000 + (N mod 128) * 128`. Sectors 360-368 (the
+free-sector map and directory) therefore land at `$7400-$7C7F`, the same place
+as sectors 104-112. Files are given sectors from 4 upward, so only sectors
+4-104 (about **101 sectors**, roughly 12.6 KB) are safe before a file starts
+overwriting the directory. DOS still reports 499 free (457 after `DUP.SYS`)
+because it thinks it is on a 130XE.
+
+## Caveats
+
+- **The RAM disk shares `$4000-$7FFF` with everything else.** Any program,
+  screen or buffer in that range overwrites `D8:`, and nothing reports an error.
+- **Space:** about 101 sectors in total. `DUP.SYS` takes 42, which leaves
+  about **59 sectors (~7 KB)** for your own files.
+- **Power-off and cold start:** `D8:` is lost at power-off, and DOS turns
+  drive 8 off again on a cold start. `AUTORUN.SYS` rebuilds it at every boot
+  with only `DUP.SYS` on it. Copy anything you want to keep to `D1:` first.
+
+## Using D8: with a cartridge assembler
+
+Keeping source and object files on `D8:` makes loads, saves and assemblies
+much faster. With a cartridge assembler such as MAC/65:
+
+- **Source in memory:** the assembler keeps your source in RAM, starting low
+  and growing upward. Once it gets past `$4000` it starts overwriting `D8:`.
+  Small programs are fine; with big ones, keep an eye on where the source ends.
+- **Assembled code:** don't assemble to memory, or load and run code, at
+  `$4000-$7FFF`. Put code below `$4000` or at `$8000` and above.
+  `$8000-$9BFF` is free with a cartridge in.
+- **Programs you test:** graphics screens, player/missile graphics and buffers
+  in `$4000-$7FFF` will corrupt `D8:` too.
+- **Workflow:** keep master copies on `D1:`, copy the source you're working
+  on to `D8:`, and save it back to `D1:` when you're done.
 
 ## Building
 
