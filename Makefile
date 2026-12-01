@@ -5,14 +5,18 @@ LD65    ?= ld65
 # DOS 2.5 master disk image (not in the repo: it is Atari's copyrighted
 # software).  DOS.SYS and DUP.SYS are taken from it; dir2atr -b Dos25 only
 # supplies the boot sectors.  Override with: make atr DOSATR=/path/to/dos25.atr
+# (or export DOSATR).  Paths with spaces are fine.
 DOSATR  ?= DOS_25.atr
 
 BUILD   := build
 DISK    := $(BUILD)/disk
 TARGET  := AUTORUN.SYS
 ATR     := xlramdisk.atr
+# Private copy of $(DOSATR): lets make track it even when the path has spaces,
+# and rebuilds the disk whenever a different DOS image is supplied.
+DOSIMG  := $(BUILD)/dos25.atr
 
-.PHONY: all atr run test clean
+.PHONY: all atr run test clean FORCE
 
 all: $(TARGET)
 
@@ -25,18 +29,21 @@ $(TARGET): $(BUILD)/xlramdisk.o atari-autorun.cfg
 $(BUILD):
 	mkdir -p $@
 
-$(DOSATR):
-	@echo "Missing DOS 2.5 disk image '$(DOSATR)'." >&2
-	@echo "Put a DOS 2.5 master disk (with DOS.SYS and DUP.SYS) there," >&2
-	@echo "or run: make atr DOSATR=/path/to/dos25.atr" >&2
-	@false
+$(DOSIMG): FORCE | $(BUILD)
+	@if [ ! -f "$(DOSATR)" ]; then \
+	  echo "Missing DOS 2.5 disk image '$(DOSATR)'." >&2; \
+	  echo "Put a DOS 2.5 master disk (with DOS.SYS and DUP.SYS) there," >&2; \
+	  echo "or run: make atr DOSATR=/path/to/dos25.atr" >&2; \
+	  exit 1; \
+	fi
+	@cmp -s "$(DOSATR)" $@ || { cp "$(DOSATR)" $@ && echo "Using DOS image: $(DOSATR)"; }
 
 atr: $(ATR)
 
-$(ATR): $(TARGET) $(DOSATR)
+$(ATR): $(TARGET) $(DOSIMG)
 	rm -rf $(DISK) && mkdir -p $(DISK)
-	atr $(DOSATR) get dos.sys $(DISK)/DOS.SYS
-	atr $(DOSATR) get dup.sys $(DISK)/DUP.SYS
+	atr $(DOSIMG) get dos.sys $(DISK)/DOS.SYS
+	atr $(DOSIMG) get dup.sys $(DISK)/DUP.SYS
 	cp $(TARGET) $(DISK)/AUTORUN.SYS
 	rm -f $@
 	dir2atr -b Dos25 720 $@ $(DISK)
