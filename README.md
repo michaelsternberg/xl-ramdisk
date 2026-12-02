@@ -1,17 +1,64 @@
 # XLRAMDISK
 
-An `AUTORUN.SYS` for Atari DOS 2.5 that turns on the 130XE RAM disk (`D8:`) on a
-stock 64K **800XL** and puts `DUP.SYS` on it, so the DOS menu loads instantly.
+## Overview
 
-It automates a reader tip by Larry Nocella in *A.N.A.L.O.G. Computing* #35
-(Oct 1985):
+In the Reader Comment section of
+[*A.N.A.L.O.G. Computing* issue #35](https://archive.org/details/analog-computing-magazine-35/page/n5/mode/1up)
+(October 1985), reader Larry Nocella described how to use the Atari DOS 2.5
+RAM disk (`D8:`), which was written for the 130XE, on a stock 64K **800XL**.
+After booting DOS 2.5 with BASIC, you:
 
 1. `POKE 1802,PEEK(1802)+128`, then go to DOS
 2. Binary load `RAMDISK.COM`
 3. Format drive 8
 4. Write DOS files to drive 8
-5. Delete `D8:DOS.SYS`
+5. Delete `D8:DOS.SYS` (optional, to save space)
 6. Back in BASIC, `POKE 5439,56`
+
+After that, DOS loads `DUP.SYS` from `D8:`, so typing `DOS` brings up the menu
+instantly.
+
+The original letter:
+
+[![Larry Nocella, "RAMDISK for the 800XL", Reader Comment, A.N.A.L.O.G. Computing #35](docs/analog35-reader-comment.png)](https://archive.org/details/analog-computing-magazine-35/page/n5/mode/1up)
+
+XLRAMDISK encapsulates all of those steps in one `AUTORUN.SYS`, so the RAM disk
+is set up automatically every time the disk boots.
+
+## Building
+
+### Requirements
+
+|Requirement|Description|Found at|
+|-----------|-----------|--------|
+| Atari DOS 2.5| `.atr` image with `DOS.SYS` and `DUP.SYS` (`make atr`/`run`/`test`) | Your own copy of the software |
+| `ca65`/`ld65`|6502 Assembler |https://github.com/cc65/cc65 |
+| `atr` | Extracts files from the DOS 2.5 image (`make atr`/`run`/`test`) |https://github.com/jhallen/atari-tools |
+| `dir2atr` | Utility to create an `.atr` image (`make atr`/`run`/`test`) |https://github.com/HiassofT/AtariSIO |
+| `atari800`| Atari 8-bit Emulator (`make run`/`test`) | https://github.com/atari800/atari800 |
+| `python3` | Checks the test results (`make test`) | |
+
+Building `AUTORUN.SYS` alone (`make`) needs only `ca65`/`ld65`.
+
+The DOS 2.5 image is not included because DOS 2.5 is Atari's copyrighted
+software. Put your copy in this directory as `DOS_25.atr` (it is
+git-ignored), or add `DOSATR=/path/to/dos25.atr` to any `make` command.
+`DOS.SYS` and `DUP.SYS` are copied from it; `dir2atr -b Dos25` only supplies
+the boot sectors.
+
+### Commands
+
+|Command|Description|
+|-------|-----------|
+|`make`   | Generates AUTORUN.SYS (Loads @ $3000)|
+|`make atr`| Generates `xlramdisk.atr` (bootable DOS 2.5 + `AUTORUN.SYS`)|
+|`make run`    | Boots `xlramdisk.atr` in atari800 emulator|
+|`make test`|Runs headless emulator test (see `test/`)|
+
+`make test` appends `test/harness.s` to `AUTORUN.SYS` as an INIT segment. The
+harness runs the setup, checks `$070A`/`$153F`, compares the length and checksum
+of `D1:DUP.SYS` with `D8:DUP.SYS`, and lists `D8:`. It writes all of that to
+`D1:RESULT.BIN`, which `test/check.py` verifies.
 
 ## What the program actually does
 
@@ -77,25 +124,3 @@ much faster. With a cartridge assembler such as MAC/65:
   in `$4000-$7FFF` will corrupt `D8:` too.
 - **Workflow:** keep master copies on `D1:`, copy the source you're working
   on to `D8:`, and save it back to `D1:` when you're done.
-
-## Building
-
-Needs `ca65`/`ld65` (cc65), plus `atr`, `dir2atr` and `atari800` for the disk image and emulator targets.
-
-The disk image and test targets also need a DOS 2.5 master disk image, which
-is not included because DOS 2.5 is Atari's copyrighted software. Put it in
-this directory as `DOS_25.atr` (it is git-ignored), or pass its location with
-`make atr DOSATR=/path/to/dos25.atr`. `DOS.SYS` and `DUP.SYS` are copied from
-it; `dir2atr -b Dos25` only supplies the boot sectors.
-
-```
-make          # AUTORUN.SYS (loads at $3000-$3197)
-make atr      # xlramdisk.atr: bootable DOS 2.5 + AUTORUN.SYS
-make run      # boot it in atari800 as an 800XL with BASIC
-make test     # headless emulator test (see test/)
-```
-
-`make test` appends `test/harness.s` to `AUTORUN.SYS` as an INIT segment. The
-harness runs the setup, checks `$070A`/`$153F`, compares the length and checksum
-of `D1:DUP.SYS` with `D8:DUP.SYS`, and lists `D8:`. It writes all of that to
-`D1:RESULT.BIN`, which `test/check.py` verifies.
