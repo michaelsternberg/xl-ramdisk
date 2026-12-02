@@ -27,11 +27,11 @@ is set up automatically every time the disk boots.
 
 ## Download
 
-A prebuilt binary, `XLRAMDSK.COM`, is attached to each
+A prebuilt `AUTORUN.SYS` is attached to each
 [release](https://github.com/michaelsternberg/xl-ramdisk/releases). Copy it
-to a DOS 2.5 disk that has `DUP.SYS` on it, **naming it `AUTORUN.SYS`**, and
-boot with BASIC. It works only with DOS 2.5. It loads at `$3000-$35B3`, which
-overlaps `DUP.SYS`, so don't load it from the DOS menu with `L`.
+to a DOS 2.5 disk that has `DUP.SYS` on it and boot with BASIC. It works only
+with DOS 2.5, and only as `AUTORUN.SYS`: it loads at `$3000-$35B3`, which
+overlaps `DUP.SYS`, so it can't be loaded from the DOS menu with `L`.
 
 ## Building
 
