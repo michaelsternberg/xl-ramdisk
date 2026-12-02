@@ -103,16 +103,19 @@ RAM at `$4000-$7FFF`.
 Sector N is stored at `$4000 + (N mod 128) * 128`. Sectors 360-368 (the
 free-sector map and directory) therefore land at `$7400-$7C7F`, the same place
 as sectors 104-112. Files are given sectors from 4 upward, so only sectors
-4-104 (about **101 sectors**, roughly 12.6 KB) are safe before a file starts
-overwriting the directory. DOS still reports 499 free (457 after `DUP.SYS`)
+4-103 (**100 sectors**, about 12.5 KB) are safe; sector 104 is the
+free-sector map itself, and from there on a file overwrites the directory.
+(The letter's "around 101" and the boot message's "about 101" are
+approximate.) DOS still reports 499 free (457 after `DUP.SYS`)
 because it thinks it is on a 130XE.
 
 ## Caveats
 
 - **The RAM disk shares `$4000-$7FFF` with everything else.** Any program,
   screen or buffer in that range overwrites `D8:`, and nothing reports an error.
-- **Space:** about 101 sectors in total. `DUP.SYS` takes 42, which leaves
-  about **59 sectors (~7 KB)** for your own files.
+- **Space:** 100 safe sectors in total. `DUP.SYS` takes 42, which leaves
+  **58 sectors (~7 KB)** for your own files. DOS doesn't know about this
+  limit, so it won't stop you from going past it.
 - **Power-off and cold start:** `D8:` is lost at power-off, and DOS turns
   drive 8 off again on a cold start. `AUTORUN.SYS` rebuilds it at every boot
   with only `DUP.SYS` on it. Copy anything you want to keep to `D1:` first.

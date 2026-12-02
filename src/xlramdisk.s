@@ -12,7 +12,7 @@
 ; D8:, copies D1:DUP.SYS to D8:, and points DOS at D8:DUP.SYS.
 ;
 ; NOTE: without real XE banks the RAM disk lives in main RAM $4000-$7FFF,
-; so only about 101 sectors are usable (DOS still reports 499 free).
+; so only sectors 4-103 (100) are safe (DOS still reports 499 free).
 ; ---------------------------------------------------------------------------
 
 ; --- DOS 2.5 locations ------------------------------------------------------
