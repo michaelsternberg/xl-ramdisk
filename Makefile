@@ -52,21 +52,26 @@ run: $(ATR)
 	atari800 -xl -basic $(ATR)
 
 # Headless emulator test: AUTORUN.SYS + test/harness.s (INIT segment) writes
-# D1:RESULT.BIN, which test/check.py verifies.
-TDIR := $(BUILD)/test
+# D1:RESULT.BIN, which test/check.py verifies.  Runs once as a stock 800XL
+# (RAM disk moved to $6000) and once as a 130XE (real extended RAM).
+TDIR  := $(BUILD)/test
+MODES := xl xe
 test: $(ATR)
 	rm -rf $(TDIR) && mkdir -p $(TDIR)/disk
 	$(CA65) -o $(TDIR)/harness.o test/harness.s
-	$(LD65) -C atari-autorun.cfg -S 0x3800 -o $(TDIR)/harness.xex $(TDIR)/harness.o
+	$(LD65) -C atari-autorun.cfg -S 0x3800 -m $(TDIR)/harness.map \
+	  -o $(TDIR)/harness.xex $(TDIR)/harness.o
 	cp $(DISK)/DOS.SYS $(DISK)/DUP.SYS $(TDIR)/disk/
 	cat $(TARGET) $(TDIR)/harness.xex > $(TDIR)/disk/AUTORUN.SYS
-	dir2atr -b Dos25 720 $(TDIR)/test.atr $(TDIR)/disk >/dev/null
 	grep -vE '^CARTRIDGE_' $(HOME)/.atari800.cfg > $(TDIR)/a8.cfg || true
-	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 30 atari800 \
-	  -config $(TDIR)/a8.cfg -no-autosave-config -xl -basic -nosound -turbo \
-	  $(TDIR)/test.atr >$(TDIR)/emu.log 2>&1 || true   # timeout ends it
-	atr $(TDIR)/test.atr get result.bin $(TDIR)/result.bin
-	python3 test/check.py $(TDIR)/result.bin $(DISK)/DUP.SYS
+	@set -e; for m in $(MODES); do \
+	  dir2atr -b Dos25 720 $(TDIR)/test-$$m.atr $(TDIR)/disk >/dev/null; \
+	  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 30 atari800 \
+	    -config $(TDIR)/a8.cfg -no-autosave-config -$$m -basic -nosound \
+	    -turbo $(TDIR)/test-$$m.atr >$(TDIR)/emu-$$m.log 2>&1 || true; \
+	  atr $(TDIR)/test-$$m.atr get result.bin $(TDIR)/result-$$m.bin; \
+	  python3 test/check.py $(TDIR)/result-$$m.bin $(DISK)/DUP.SYS $$m; \
+	done
 
 clean:
 	rm -rf $(BUILD) $(TARGET) $(ATR)
