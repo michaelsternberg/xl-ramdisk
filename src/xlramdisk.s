@@ -18,7 +18,8 @@
 ;   - patches DOS's sector-address code so the disk lives at $6000-$9FFF,
 ;     just under BASIC, instead of $4000-$7FFF in the middle of free RAM;
 ;   - lowers RAMTOP/RAMSIZ to $60, so the screen, BASIC and anything else
-;     that respects MEMTOP stays below the disk;
+;     that respects MEMTOP stays below the disk, and hooks DOS's reset code
+;     so that's redone after every SYSTEM RESET;
 ;   - rewrites the free-sector map (VTOC) so DOS only uses the 115 sectors
 ;     that don't overlap the directory, and reports the real free space.
 ; ---------------------------------------------------------------------------
@@ -29,12 +30,17 @@ DOSINIT = $07E0         ; DOS re-initialisation (allocates drive buffers)
 DUPDRV  = $153F         ; 5439: drive digit of "D1:DUP.SYS" inside DOS.SYS
 SECADR  = $1496         ; RAM disk driver: bank select + sector address code
 SECLEN  = 15            ; bytes replaced at SECADR
+DOSRST  = $1540         ; DOS's DOSINI routine, run on every SYSTEM RESET
+RSTLEN  = 5             ; bytes replaced at DOSRST (LDA #0 / STA $159E)
 
 ; --- RAM disk layout on an XL ----------------------------------------------
 ; Sector N is at RDBASE*256 + (N mod 128)*128 (DOS 2.5 uses RDBASE = $40).
 RDBASE  = $60           ; disk at $6000-$9FFF
 VTOC    = RDBASE*256 + 104*128  ; sector 360 (360 mod 128 = 104): $9400
 XLFREE  = 115           ; usable sectors: 4-103 and 113-127
+; The reset hook lives in sector 0's slot, which DOS never uses.  The first
+; 64 bytes are skipped: the OS screen clear can run past RAMTOP.
+HOOK    = RDBASE*256 + 64       ; $6040
 
 ; --- OS / hardware ----------------------------------------------------------
 RAMTOP  = $6A           ; top of RAM (page); the screen goes just below it
@@ -100,13 +106,19 @@ setup:
         STA     isxe
         BNE     enable                  ; 130XE: skip the XL changes
 
-        ; XL: check DOS's sector-address code is what we expect to patch
+        ; XL: check the DOS code we patch is what we expect
         LDX     #SECLEN-1
 @chk:   LDA     SECADR,X
         CMP     secold,X
         BNE     baddos                  ; not the DOS 2.5 we know: give up
         DEX
         BPL     @chk
+        LDX     #RSTLEN-1
+@chk2:  LDA     DOSRST,X
+        CMP     rstold,X
+        BNE     baddos
+        DEX
+        BPL     @chk2
 
         ; Move the RAM disk from $4000 to RDBASE*256
         LDX     #SECLEN-1
@@ -115,20 +127,20 @@ setup:
         DEX
         BPL     @pat
 
-        ; Reserve RDBASE-$9F for the disk: lower RAMTOP (and RAMSIZ, so it
-        ; survives SYSTEM RESET), then reopen E: so the screen moves down
-        LDA     #RDBASE
-        STA     RAMTOP
-        STA     RAMSIZ
-        LDX     #IOCB0
-        JSR     close
-        LDX     #IOCB0
-        LDA     #<ename
-        LDY     #>ename
-        JSR     setname
-        LDA     #12                     ; read/write: the screen editor
-        STA     ICAX1,X
-        JSR     open                    ; sets MEMTOP below the new screen
+        ; Install the reset hook and point DOS's reset code at it
+        LDX     #HOOKLEN-1
+@hk:    LDA     hookimg,X
+        STA     HOOK,X
+        DEX
+        BPL     @hk
+        LDX     #RSTLEN-1
+@rst:   LDA     rstnew,X
+        STA     DOSRST,X
+        DEX
+        BPL     @rst
+
+        ; Reserve the disk's memory now: same code the hook runs on reset
+        JSR     protect
         JMP     enable
 
 baddos: LDA     #<dosmsg
@@ -441,6 +453,46 @@ secnew: LDA     $43
         NOP
         NOP
 
+; DOS 2.5's reset code at DOSRST, and its replacement: call the hook, which
+; does these two instructions itself
+rstold: LDA     #$00
+        STA     $159E
+rstnew: JSR     HOOK
+        NOP
+        NOP
+
+; Reset hook, copied to HOOK.  On SYSTEM RESET the OS sets RAMTOP back to
+; the top of RAM and opens the screen there, then calls DOS's reset code.
+hookimg:
+        .org    HOOK
+        LDA     #$00                    ; the two instructions we replaced
+        STA     $159E
+protect:
+        LDA     #RDBASE                 ; reserve RDBASE-$9F for the disk
+        STA     RAMTOP
+        STA     RAMSIZ
+        LDX     #IOCB0                  ; reopen E: so the screen moves down
+        LDA     #C_CLOSE
+        STA     ICCOM
+        JSR     CIOV
+        LDX     #IOCB0
+        LDA     #C_OPEN
+        STA     ICCOM
+        LDA     #<hename
+        STA     ICBAL
+        LDA     #>hename
+        STA     ICBAH
+        LDA     #12                     ; read/write: the screen editor
+        STA     ICAX1
+        LDA     #0
+        STA     ICAX2
+        JMP     CIOV                    ; sets MEMTOP below the new screen
+hename: .byte   "E:", EOL
+hookend:
+        .reloc
+HOOKLEN = hookend - HOOK
+        .assert HOOKLEN <= 64, error, "reset hook must fit in sector 0's slot"
+
 ; VTOC bitmap for sectors 0-127 (bit 7 = lowest sector, 1 = free)
 vtocmap:
         .byte   $0F                     ;   0-7:   4-7 free
@@ -449,7 +501,6 @@ vtocmap:
         .byte   $7F                     ; 112-119: 113-119 free
         .byte   $FF                     ; 120-127: free
 
-ename:   .byte  "E:", EOL
 d8name:  .byte  "D8:", EOL
 srcname: .byte  "D1:DUP.SYS", EOL
 dstname: .byte  "D8:DUP.SYS", EOL

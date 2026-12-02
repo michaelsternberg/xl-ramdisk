@@ -16,6 +16,9 @@
 ;   +16 byte at $9480 (XL: first directory entry's flags, $42 = in use)
 ;   +17 MEMTOP hi ($02E6)
 ;   +18 status of writing 10000 bytes to D8:BIG.DAT (XL: 162 disk full)
+;   +19 RAMTOP after a simulated SYSTEM RESET
+;   +20 MEMTOP hi after the simulated reset
+;   +21 byte at $6040 (XL reset hook) after GRAPHICS 8 and GRAPHICS 0
 ;   +32 D8: directory listing text (EOL-separated)
 
 CIOV  = $E456           ; CIO entry: X = IOCB*16, status in Y
@@ -94,6 +97,49 @@ test:
         STA     RESULT+16
         LDA     $02E6                   ; MEMTOP hi
         STA     RESULT+17
+
+        ; Simulate SYSTEM RESET: the OS puts RAMTOP back to the top of RAM,
+        ; opens the screen there, then calls DOS's reset code
+        LDA     #$A0
+        STA     $6A                     ; RAMTOP
+        STA     $02E4                   ; RAMSIZ
+        JSR     opene
+        LDA     $08
+        PHA
+        LDA     #$FF                    ; WARMST: this is a warm start
+        STA     $08
+        JSR     $1540                   ; DOS's DOSINI routine
+        PLA
+        STA     $08
+        LDA     $6A
+        STA     RESULT+19
+        LDA     $02E6
+        STA     RESULT+20
+
+        ; GRAPHICS 8 then GRAPHICS 0: screen clears must not reach the hook
+        LDX     #$60                    ; IOCB #6, as BASIC uses
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #$60
+        LDA     #<sname
+        STA     ICBAL,X
+        LDA     #>sname
+        STA     ICBAH,X
+        LDA     #28                     ; 12 + 16: with text window
+        STA     ICAX1,X
+        LDA     #8                      ; mode 8
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #$60
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
+        JSR     opene                   ; GRAPHICS 0
+        LDA     $6040
+        STA     RESULT+21
 
         ; Try to overfill D8: (10000 bytes of OS ROM) on IOCB #3
         LDX     #$30
@@ -217,6 +263,24 @@ test:
         JSR     CIOV
 hang:   JMP     hang                    ; test runner's timeout stops atari800
 
+; opene: close and reopen E: on IOCB #0 (what GRAPHICS 0 does)
+opene:  LDX     #0
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #0
+        LDA     #<ename
+        STA     ICBAL,X
+        LDA     #>ename
+        STA     ICBAH,X
+        LDA     #12                     ; read/write
+        STA     ICAX1,X
+        LDA     #0
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JMP     CIOV
+
 ; store: copy len and sum to RESULT+X..RESULT+X+3
 store:  LDA     len
         STA     RESULT,X
@@ -285,6 +349,8 @@ d8dir:  .byte   "D8:*.*", $9B
 resname:.byte   "D1:RESULT.BIN", $9B
 memsav: .byte   "D8:MEM.SAV", $9B
 bigname:.byte   "D8:BIG.DAT", $9B
+ename:  .byte   "E:", $9B
+sname:  .byte   "S:", $9B
         .segment "BSS"
 len:    .res    2
 sum:    .res    2

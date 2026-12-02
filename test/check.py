@@ -27,12 +27,16 @@ if mode == 'xl':
         ("directory at $9480",              res[16] == 0x42),
         ("DOS-entry replay left D8: alone", res[12] == 0),
         ("overfill stops with error 162",   res[18] == 162),
+        ("RESET: RAMTOP back to $60",       res[19] == 0x60),
+        ("RESET: MEMTOP below $6000",       res[20] < 0x60),
+        ("GR.8/GR.0 left reset hook alone", res[21] == 0xA9),
         ("D8: full: 000 free sectors",      "000 FREE SECTORS" in listing),
     ]
 else:
     checks += [
         ("RAMTOP unchanged ($A0)",          res[13] == 0xA0),
         ("10000-byte write succeeds",       res[18] == 1),
+        ("RESET: RAMTOP stays $A0",         res[19] == 0xA0),
         ("377 free (499 - 42 - 80)",        "377 FREE SECTORS" in listing),
     ]
 print(f"[{mode}]")
