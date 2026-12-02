@@ -21,41 +21,42 @@ DOSINIT = $07E0         ; DOS re-initialisation (allocates drive buffers)
 DUPDRV  = $153F         ; 5439: drive digit of "D1:DUP.SYS" inside DOS.SYS
 
 ; --- OS / CIO --------------------------------------------------------------
-CIOV    = $E456
-ICCOM   = $0342
-ICSTA   = $0343
-ICBAL   = $0344
-ICBAH   = $0345
-ICBLL   = $0348
-ICBLH   = $0349
-ICAX1   = $034A
-ICAX2   = $034B
+CIOV    = $E456         ; CIO: X = IOCB*16; status in Y, N set on error
+ICCOM   = $0342         ; IOCB command
+ICSTA   = $0343         ; IOCB status
+ICBAL   = $0344         ; IOCB buffer address lo
+ICBAH   = $0345         ; IOCB buffer address hi
+ICBLL   = $0348         ; IOCB buffer length lo (bytes transferred on return)
+ICBLH   = $0349         ; IOCB buffer length hi
+ICAX1   = $034A         ; IOCB aux 1 (open mode: 4 read, 8 write)
+ICAX2   = $034B         ; IOCB aux 2
 
 C_OPEN  = $03
-C_GETCH = $07
-C_PUTCH = $0B
+C_GETCH = $07           ; get characters (binary read)
+C_PUTCH = $0B           ; put characters (binary write)
 C_CLOSE = $0C
-C_PUTREC= $09
-C_FORMAT= $FE
+C_PUTREC= $09           ; put record (text line ending in EOL)
+C_FORMAT= $FE           ; XIO 254: format disk
 
-IOCB0   = $00
+IOCB0   = $00           ; E: (screen editor), always open
 IOCB1   = $10
 IOCB2   = $20
 
-EOL     = $9B
-EOFERR  = $88
+EOL     = $9B           ; ATASCII end of line
+EOFERR  = $88           ; CIO status 136: end of file
 
-BUFSIZE = 1024
+BUFSIZE = 1024          ; copy buffer size
 
+; --- Atari executable (XEX) headers -----------------------------------------
         .segment "EXEHDR"
-        .word   $FFFF
+        .word   $FFFF                   ; binary file marker
 
         .segment "MAINHDR"
-        .word   __MAIN_START__
-        .word   __BSS_LOAD__ - 1
+        .word   __MAIN_START__          ; load start
+        .word   __BSS_LOAD__ - 1        ; load end (BSS is not in the file)
 
         .segment "RUNHDR"
-        .word   $02E0
+        .word   $02E0                   ; RUNAD: DOS jumps here after loading
         .word   $02E1
 
         .segment "RUNAD"
@@ -68,91 +69,96 @@ BUFSIZE = 1024
 
 start:
         ; Already set up (DOS re-entered us, or warm restart)? Do nothing.
-        lda     DRVBYT
-        bpl     setup
-        rts
+        LDA     DRVBYT
+        BPL     setup                   ; bit 7 clear: drive 8 not enabled yet
+        RTS
 setup:
 
         ; 1. POKE 1802,PEEK(1802)+128 and re-init DOS (what RAMDISK.COM does)
-        ora     #$80
-        sta     DRVBYT
-        jsr     DOSINIT
+        ORA     #$80                    ; A still holds DRVBYT: add drive 8
+        STA     DRVBYT
+        JSR     DOSINIT                 ; DOS sets up the D8: RAM disk handler
 
         ; 2. Format D8:  (XIO 254,#1,0,0,"D8:")
-        ldx     #IOCB1
-        jsr     close
-        jmp     format
-err1:   jmp     error           ; trampoline for out-of-range branches
-format: ldx     #IOCB1
-        lda     #C_FORMAT
-        sta     ICCOM,x
-        lda     #<d8name
-        sta     ICBAL,x
-        lda     #>d8name
-        sta     ICBAH,x
-        lda     #0
-        sta     ICAX1,x
-        sta     ICAX2,x
-        jsr     CIOV
-        bmi     err1
+        LDX     #IOCB1
+        JSR     close                   ; make sure IOCB #1 is free
+        JMP     format
+err1:   JMP     error                   ; trampoline for out-of-range branches
+format: LDX     #IOCB1
+        LDA     #C_FORMAT
+        STA     ICCOM,X
+        LDA     #<d8name                ; "D8:"
+        STA     ICBAL,X
+        LDA     #>d8name
+        STA     ICBAH,X
+        LDA     #0
+        STA     ICAX1,X
+        STA     ICAX2,X
+        JSR     CIOV                    ; writes empty VTOC and directory
+        BMI     err1
 
         ; 3. Copy D1:DUP.SYS -> D8:DUP.SYS
-        ldx     #IOCB1
-        lda     #<srcname
-        ldy     #>srcname
-        jsr     setname
-        lda     #4              ; read
-        sta     ICAX1,x
-        jsr     open
-        bmi     err1
+        ; Open the source on IOCB #1 for reading
+        LDX     #IOCB1
+        LDA     #<srcname
+        LDY     #>srcname
+        JSR     setname
+        LDA     #4                      ; read
+        STA     ICAX1,X
+        JSR     open
+        BMI     err1
 
-        ldx     #IOCB2
-        jsr     close
-        ldx     #IOCB2
-        lda     #<dstname
-        ldy     #>dstname
-        jsr     setname
-        lda     #8              ; write
-        sta     ICAX1,x
-        jsr     open
-        bmi     err1
+        ; Open the destination on IOCB #2 for writing
+        LDX     #IOCB2
+        JSR     close                   ; make sure IOCB #2 is free
+        LDX     #IOCB2
+        LDA     #<dstname
+        LDY     #>dstname
+        JSR     setname
+        LDA     #8                      ; write
+        STA     ICAX1,X
+        JSR     open
+        BMI     err1
 
+        ; Read up to BUFSIZE bytes; the last read returns status $88 (EOF)
+        ; along with whatever bytes were left
 copyloop:
-        ldx     #IOCB1
-        lda     #C_GETCH
-        jsr     setbuf
-        jsr     CIOV
-        sty     rdstat
-        bpl     @write
-        cpy     #EOFERR
-        bne     error
+        LDX     #IOCB1
+        LDA     #C_GETCH
+        JSR     setbuf
+        JSR     CIOV
+        STY     rdstat                  ; remember status for after the write
+        BPL     @write                  ; read OK
+        CPY     #EOFERR
+        BNE     error                   ; a real read error
 @write:
         ; write however many bytes were actually read
-        lda     ICBLL+IOCB1
-        ora     ICBLH+IOCB1
-        beq     @eof
-        ldx     #IOCB2
-        lda     ICBLL+IOCB1
-        sta     ICBLL,x
-        lda     ICBLH+IOCB1
-        sta     ICBLH,x
-        lda     #C_PUTCH
-        sta     ICCOM,x
-        lda     #<buffer
-        sta     ICBAL,x
-        lda     #>buffer
-        sta     ICBAH,x
-        jsr     CIOV
-        bmi     error
+        LDA     ICBLL+IOCB1             ; bytes read (lo)
+        ORA     ICBLH+IOCB1             ; ... or (hi)
+        BEQ     @eof                    ; nothing read: skip the write
+        LDX     #IOCB2
+        LDA     ICBLL+IOCB1             ; write length = bytes read
+        STA     ICBLL,X
+        LDA     ICBLH+IOCB1
+        STA     ICBLH,X
+        LDA     #C_PUTCH
+        STA     ICCOM,X
+        LDA     #<buffer
+        STA     ICBAL,X
+        LDA     #>buffer
+        STA     ICBAH,X
+        JSR     CIOV
+        BMI     error
 @eof:
-        lda     rdstat
-        bpl     copyloop
+        LDA     rdstat
+        BPL     copyloop                ; not EOF yet: read the next block
 
-        ldx     #IOCB2
-        jsr     close
-        bmi     error
-        ldx     #IOCB1
-        jsr     close
+        ; Close both files (closing the destination writes its last sector)
+        LDX     #IOCB2
+        JSR     close
+        BMI     error
+        LDX     #IOCB1
+        JSR     close
 
         ; Leave IOCB #2's FMS file state "read", not "write".  When DOS is
         ; entered it tries to open D8:MEM.SAV on IOCB #2 and then closes it
@@ -160,107 +166,111 @@ copyloop:
         ; write state from our copy, writing "sector 0" ($4000) and the
         ; directory entry (DUP.SYS shows 085 sectors).  A read open/close
         ; on IOCB #2 makes that later close harmless.
-        ldx     #IOCB2
-        lda     #<dstname
-        ldy     #>dstname
-        jsr     setname
-        lda     #4              ; read
-        sta     ICAX1,x
-        jsr     open
-        ldx     #IOCB2
-        jsr     close
+        LDX     #IOCB2
+        LDA     #<dstname
+        LDY     #>dstname
+        JSR     setname
+        LDA     #4                      ; read
+        STA     ICAX1,X
+        JSR     open
+        LDX     #IOCB2
+        JSR     close
 
         ; 4. POKE 5439,56 - DOS now loads DUP.SYS (and MEM.SAV) from D8:
-        lda     #'8'
-        sta     DUPDRV
+        LDA     #'8'
+        STA     DUPDRV                  ; "D1:DUP.SYS" becomes "D8:DUP.SYS"
 
-        lda     #<okmsg
-        ldy     #>okmsg
-        jsr     print
+        ; Tell the user, then return to DOS
+        LDA     #<okmsg
+        LDY     #>okmsg
+        JSR     print
 done:
-        rts
+        RTS
 
 ; --- error: print "RAMDISK ERROR nnn" (Y = CIO status) ---------------------
 error:
-        tya
-        pha
-        ldx     #IOCB1
-        jsr     close
-        ldx     #IOCB2
-        jsr     close
-        pla
-        ldx     #0
-@h:     cmp     #100
-        bcc     @t
-        sbc     #100
-        inx
-        bne     @h
-@t:     pha
-        txa
-        ora     #'0'
-        sta     errnum
-        pla
-        ldx     #0
-@tl:    cmp     #10
-        bcc     @u
-        sbc     #10
-        inx
-        bne     @tl
-@u:     ora     #'0'
-        sta     errnum+2
-        txa
-        ora     #'0'
-        sta     errnum+1
-        lda     #<errmsg
-        ldy     #>errmsg
-        jmp     print
+        TYA
+        PHA                             ; save the status code
+        LDX     #IOCB1
+        JSR     close
+        LDX     #IOCB2
+        JSR     close
+        PLA
+        ; Convert A to three decimal digits in errnum
+        LDX     #0                      ; hundreds count
+@h:     CMP     #100
+        BCC     @t                      ; below 100: hundreds done
+        SBC     #100                    ; (carry is set from CMP)
+        INX
+        BNE     @h                      ; always taken
+@t:     PHA                             ; save remainder
+        TXA
+        ORA     #'0'                    ; to ASCII digit
+        STA     errnum
+        PLA
+        LDX     #0                      ; tens count
+@tl:    CMP     #10
+        BCC     @u                      ; below 10: tens done
+        SBC     #10
+        INX
+        BNE     @tl                     ; always taken
+@u:     ORA     #'0'                    ; A = units digit
+        STA     errnum+2
+        TXA
+        ORA     #'0'
+        STA     errnum+1
+        LDA     #<errmsg
+        LDY     #>errmsg
+        JMP     print                   ; print returns to our caller
 
 ; --- helpers ----------------------------------------------------------------
 ; setname: X = IOCB, A/Y = filename address
 setname:
-        sta     ICBAL,x
-        tya
-        sta     ICBAH,x
-        lda     #0
-        sta     ICAX2,x
-        rts
+        STA     ICBAL,X
+        TYA
+        STA     ICBAH,X
+        LDA     #0
+        STA     ICAX2,X
+        RTS
 
+; open: X = IOCB, with name and ICAX1 already set
 open:
-        lda     #C_OPEN
-        sta     ICCOM,x
-        jmp     CIOV
+        LDA     #C_OPEN
+        STA     ICCOM,X
+        JMP     CIOV                    ; CIO returns to our caller
 
+; close: X = IOCB (closing an unused IOCB is harmless)
 close:
-        lda     #C_CLOSE
-        sta     ICCOM,x
-        jmp     CIOV
+        LDA     #C_CLOSE
+        STA     ICCOM,X
+        JMP     CIOV
 
 ; setbuf: X = IOCB, A = command; point at buffer with BUFSIZE length
 setbuf:
-        sta     ICCOM,x
-        lda     #<buffer
-        sta     ICBAL,x
-        lda     #>buffer
-        sta     ICBAH,x
-        lda     #<BUFSIZE
-        sta     ICBLL,x
-        lda     #>BUFSIZE
-        sta     ICBLH,x
-        rts
+        STA     ICCOM,X
+        LDA     #<buffer
+        STA     ICBAL,X
+        LDA     #>buffer
+        STA     ICBAH,X
+        LDA     #<BUFSIZE
+        STA     ICBLL,X
+        LDA     #>BUFSIZE
+        STA     ICBLH,X
+        RTS
 
 ; print: A/Y = EOL-terminated message, written to E: via IOCB #0
 print:
-        ldx     #IOCB0
-        sta     ICBAL,x
-        tya
-        sta     ICBAH,x
-        lda     #<120
-        sta     ICBLL,x
-        lda     #>120
-        sta     ICBLH,x
-        lda     #C_PUTREC
-        sta     ICCOM,x
-        jmp     CIOV
+        LDX     #IOCB0
+        STA     ICBAL,X
+        TYA
+        STA     ICBAH,X
+        LDA     #<120                   ; max length; stops at EOL
+        STA     ICBLL,X
+        LDA     #>120
+        STA     ICBLH,X
+        LDA     #C_PUTREC
+        STA     ICCOM,X
+        JMP     CIOV
 
 ; ---------------------------------------------------------------------------
         .segment "RODATA"
@@ -273,7 +283,8 @@ errmsg:  .byte  "RAMDISK ERROR "
 errnum:  .byte  "000", EOL      ; patched at run time (in RAM, file-loaded)
 
 ; ---------------------------------------------------------------------------
+; Not stored in the file; follows the code in memory ($31B3-$35B3)
         .segment "BSS"
 
-rdstat:  .res   1
-buffer:  .res   BUFSIZE
+rdstat:  .res   1               ; status of the last read
+buffer:  .res   BUFSIZE         ; copy buffer, kept below $4000 (the RAM disk)

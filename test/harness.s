@@ -12,7 +12,7 @@
 ;   +12 byte at $4000 (RAM-disk "sector 0") after DOS-entry replay
 ;   +16 D8: directory listing text (EOL-separated)
 
-CIOV  = $E456
+CIOV  = $E456           ; CIO entry: X = IOCB*16, status in Y
 ICCOM = $0342
 ICBAL = $0344
 ICBAH = $0345
@@ -20,11 +20,11 @@ ICBLL = $0348
 ICBLH = $0349
 ICAX1 = $034A
 ICAX2 = $034B
-START = $3000
-RESULT= $3A00
+START = $3000           ; XLRAMDISK entry point
+RESULT= $3A00           ; results area, written to D1:RESULT.BIN
 DIRBUF= RESULT+16
-PTR   = $CB
-COUNT = $06FF
+PTR   = $CB             ; zero-page pointer (free for user programs)
+COUNT = $06FF           ; entry counter, outside both programs
 
         .segment "EXEHDR"
         .word   $FFFF
@@ -32,7 +32,7 @@ COUNT = $06FF
         .word   __MAIN_START__
         .word   __BSS_LOAD__ - 1
         .segment "RUNHDR"
-        .word   $02E2
+        .word   $02E2                   ; INITAD: run as soon as this loads
         .word   $02E3
         .segment "RUNAD"
         .word   test
@@ -40,181 +40,190 @@ COUNT = $06FF
 
         .segment "CODE"
 test:
-        inc     COUNT
-        lda     COUNT
-        sta     RESULT
-        jsr     START
+        ; Count entries, then run the RAM disk setup
+        INC     COUNT
+        LDA     COUNT
+        STA     RESULT
+        JSR     START
 
         ; Replay what DOS does on entry: open D8:MEM.SAV (update) on IOCB #2,
         ; which fails, then close IOCB #2 anyway.  Must not touch D8:.
-        ldx     #$20
-        lda     #<memsav
-        sta     ICBAL,x
-        lda     #>memsav
-        sta     ICBAH,x
-        lda     #12
-        sta     ICAX1,x
-        lda     #0
-        sta     ICAX2,x
-        lda     #3
-        sta     ICCOM,x
-        jsr     CIOV
-        ldx     #$20
-        lda     #$0C
-        sta     ICCOM,x
-        jsr     CIOV
-        lda     $4000
-        sta     RESULT+12
-        lda     $070A
-        sta     RESULT+1
-        lda     $153F
-        sta     RESULT+2
+        LDX     #$20                    ; IOCB #2
+        LDA     #<memsav
+        STA     ICBAL,X
+        LDA     #>memsav
+        STA     ICBAH,X
+        LDA     #12                     ; update (read/write)
+        STA     ICAX1,X
+        LDA     #0
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JSR     CIOV                    ; fails: no MEM.SAV on D8:
+        LDX     #$20
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
 
-        lda     #<d1dup
-        ldy     #>d1dup
-        jsr     sumfile
-        ldx     #3
-        jsr     store
-        lda     #<d8dup
-        ldy     #>d8dup
-        jsr     sumfile
-        ldx     #7
-        jsr     store
+        ; Record "sector 0" and the two DOS bytes the setup changes
+        LDA     $4000                   ; should still be 0
+        STA     RESULT+12
+        LDA     $070A                   ; DRVBYT
+        STA     RESULT+1
+        LDA     $153F                   ; drive digit of DUP.SYS name
+        STA     RESULT+2
+
+        ; Length and checksum of both copies of DUP.SYS
+        LDA     #<d1dup
+        LDY     #>d1dup
+        JSR     sumfile
+        LDX     #3                      ; RESULT+3..+6
+        JSR     store
+        LDA     #<d8dup
+        LDY     #>d8dup
+        JSR     sumfile
+        LDX     #7                      ; RESULT+7..+10
+        JSR     store
 
         ; directory of D8: into DIRBUF
-        ldx     #$30
-        lda     #$0C
-        sta     ICCOM,x
-        jsr     CIOV
-        ldx     #$30
-        lda     #<d8dir
-        sta     ICBAL,x
-        lda     #>d8dir
-        sta     ICBAH,x
-        lda     #6
-        sta     ICAX1,x
-        lda     #0
-        sta     ICAX2,x
-        lda     #3
-        sta     ICCOM,x
-        jsr     CIOV
-        lda     #<DIRBUF
-        sta     PTR
-        lda     #>DIRBUF
-        sta     PTR+1
-@line:  ldx     #$30
-        lda     #5              ; get record
-        sta     ICCOM,x
-        lda     PTR
-        sta     ICBAL,x
-        lda     PTR+1
-        sta     ICBAH,x
-        lda     #40
-        sta     ICBLL,x
-        lda     #0
-        sta     ICBLH,x
-        jsr     CIOV
-        sty     RESULT+11
-        bmi     @done
-        clc
-        lda     PTR
-        adc     ICBLL+$30
-        sta     PTR
-        bcc     @line
-        inc     PTR+1
-        bne     @line
-@done:  ldx     #$30
-        lda     #$0C
-        sta     ICCOM,x
-        jsr     CIOV
-        ; write RESULT..RESULT+$1FF to D1:RESULT.BIN, then hang
-        ldx     #$30
-        lda     #<resname
-        sta     ICBAL,x
-        lda     #>resname
-        sta     ICBAH,x
-        lda     #8
-        sta     ICAX1,x
-        lda     #0
-        sta     ICAX2,x
-        lda     #3
-        sta     ICCOM,x
-        jsr     CIOV
-        ldx     #$30
-        lda     #11
-        sta     ICCOM,x
-        lda     #<RESULT
-        sta     ICBAL,x
-        lda     #>RESULT
-        sta     ICBAH,x
-        lda     #0
-        sta     ICBLL,x
-        lda     #2
-        sta     ICBLH,x
-        jsr     CIOV
-        ldx     #$30
-        lda     #$0C
-        sta     ICCOM,x
-        jsr     CIOV
-hang:   jmp     hang
+        LDX     #$30                    ; IOCB #3
+        LDA     #$0C                    ; close first, in case it's open
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #$30
+        LDA     #<d8dir
+        STA     ICBAL,X
+        LDA     #>d8dir
+        STA     ICBAH,X
+        LDA     #6                      ; directory read
+        STA     ICAX1,X
+        LDA     #0
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JSR     CIOV
+        LDA     #<DIRBUF                ; PTR = where the next line goes
+        STA     PTR
+        LDA     #>DIRBUF
+        STA     PTR+1
+        ; Read one listing line per pass until CIO reports an error (EOF)
+@line:  LDX     #$30
+        LDA     #5                      ; get record
+        STA     ICCOM,X
+        LDA     PTR
+        STA     ICBAL,X
+        LDA     PTR+1
+        STA     ICBAH,X
+        LDA     #40                     ; max line length
+        STA     ICBLL,X
+        LDA     #0
+        STA     ICBLH,X
+        JSR     CIOV
+        STY     RESULT+11
+        BMI     @done
+        CLC                             ; PTR += bytes read (line + EOL)
+        LDA     PTR
+        ADC     ICBLL+$30
+        STA     PTR
+        BCC     @line
+        INC     PTR+1
+        BNE     @line                   ; always taken
+@done:  LDX     #$30
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
 
-store:  lda     len
-        sta     RESULT,x
-        lda     len+1
-        sta     RESULT+1,x
-        lda     sum
-        sta     RESULT+2,x
-        lda     sum+1
-        sta     RESULT+3,x
-        rts
+        ; write RESULT..RESULT+$1FF to D1:RESULT.BIN, then hang
+        LDX     #$30
+        LDA     #<resname
+        STA     ICBAL,X
+        LDA     #>resname
+        STA     ICBAH,X
+        LDA     #8                      ; write
+        STA     ICAX1,X
+        LDA     #0
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #$30
+        LDA     #11                     ; put characters
+        STA     ICCOM,X
+        LDA     #<RESULT
+        STA     ICBAL,X
+        LDA     #>RESULT
+        STA     ICBAH,X
+        LDA     #0                      ; length $0200
+        STA     ICBLL,X
+        LDA     #2
+        STA     ICBLH,X
+        JSR     CIOV
+        LDX     #$30
+        LDA     #$0C                    ; close
+        STA     ICCOM,X
+        JSR     CIOV
+hang:   JMP     hang                    ; test runner's timeout stops atari800
+
+; store: copy len and sum to RESULT+X..RESULT+X+3
+store:  LDA     len
+        STA     RESULT,X
+        LDA     len+1
+        STA     RESULT+1,X
+        LDA     sum
+        STA     RESULT+2,X
+        LDA     sum+1
+        STA     RESULT+3,X
+        RTS
 
 ; sumfile: A/Y = name. Reads file byte by byte via IOCB #3; len/sum.
 sumfile:
-        sta     PTR
-        sty     PTR+1
-        lda     #0
-        sta     len
-        sta     len+1
-        sta     sum
-        sta     sum+1
-        ldx     #$30
-        lda     #$0C
-        sta     ICCOM,x
-        jsr     CIOV
-        ldx     #$30
-        lda     PTR
-        sta     ICBAL,x
-        lda     PTR+1
-        sta     ICBAH,x
-        lda     #4
-        sta     ICAX1,x
-        lda     #0
-        sta     ICAX2,x
-        lda     #3
-        sta     ICCOM,x
-        jsr     CIOV
-        bmi     @close
-@rd:    ldx     #$30
-        lda     #7
-        sta     ICCOM,x
-        lda     #0
-        sta     ICBLL,x
-        sta     ICBLH,x
-        jsr     CIOV            ; length 0 => single byte in A
-        bmi     @close
-        clc
-        adc     sum
-        sta     sum
-        bcc     :+
-        inc     sum+1
-:       inc     len
-        bne     @rd
-        inc     len+1
-        bne     @rd
-@close: ldx     #$30
-        lda     #$0C
-        sta     ICCOM,x
-        jmp     CIOV
+        STA     PTR                     ; keep the name; CIO changes Y
+        STY     PTR+1
+        LDA     #0
+        STA     len
+        STA     len+1
+        STA     sum
+        STA     sum+1
+        ; Close IOCB #3, then open the file on it for reading
+        LDX     #$30
+        LDA     #$0C
+        STA     ICCOM,X
+        JSR     CIOV
+        LDX     #$30
+        LDA     PTR
+        STA     ICBAL,X
+        LDA     PTR+1
+        STA     ICBAH,X
+        LDA     #4                      ; read
+        STA     ICAX1,X
+        LDA     #0
+        STA     ICAX2,X
+        LDA     #3                      ; open
+        STA     ICCOM,X
+        JSR     CIOV
+        BMI     @close
+        ; Add each byte to sum and count it in len, until EOF
+@rd:    LDX     #$30
+        LDA     #7                      ; get characters
+        STA     ICCOM,X
+        LDA     #0
+        STA     ICBLL,X
+        STA     ICBLH,X
+        JSR     CIOV                    ; length 0 => single byte in A
+        BMI     @close                  ; EOF (or error)
+        CLC
+        ADC     sum                     ; sum += byte (16-bit)
+        STA     sum
+        BCC     :+
+        INC     sum+1
+:       INC     len                     ; len++ (16-bit)
+        BNE     @rd
+        INC     len+1
+        BNE     @rd                     ; always taken
+@close: LDX     #$30
+        LDA     #$0C
+        STA     ICCOM,X
+        JMP     CIOV
 
         .segment "RODATA"
 d1dup:  .byte   "D1:DUP.SYS", $9B
