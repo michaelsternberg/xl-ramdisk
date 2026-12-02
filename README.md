@@ -25,6 +25,14 @@ The original letter:
 XLRAMDISK encapsulates all of those steps in one `AUTORUN.SYS`, so the RAM disk
 is set up automatically every time the disk boots.
 
+## Download
+
+A prebuilt binary, `XLRAMDSK.COM`, is attached to each
+[release](https://github.com/michaelsternberg/xl-ramdisk/releases). Copy it
+to a DOS 2.5 disk that has `DUP.SYS` on it, **naming it `AUTORUN.SYS`**, and
+boot with BASIC. It works only with DOS 2.5. It loads at `$3000-$35B3`, which
+overlaps `DUP.SYS`, so don't load it from the DOS menu with `L`.
+
 ## Building
 
 ### Requirements
