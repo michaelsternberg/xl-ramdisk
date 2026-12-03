@@ -23,15 +23,22 @@ The original letter:
 [![Larry Nocella, "RAMDISK for the 800XL", Reader Comment, A.N.A.L.O.G. Computing #35](docs/analog35-reader-comment.png)](https://archive.org/details/analog-computing-magazine-35/page/n5/mode/1up)
 
 XLRAMDISK encapsulates all of those steps in one `AUTORUN.SYS`, so the RAM disk
-is set up automatically every time the disk boots.
+is set up automatically every time the disk boots. Since v2 it also moves the
+disk to the top of memory on an 800XL, protects it from BASIC, the screen and
+SYSTEM RESET, and reports the free space correctly.
 
 ## Download
 
 A prebuilt `AUTORUN.SYS` is attached to each
 [release](https://github.com/michaelsternberg/xl-ramdisk/releases). Copy it
 to a DOS 2.5 disk that has `DUP.SYS` on it and boot with BASIC. It works only
-with DOS 2.5, and only as `AUTORUN.SYS`: it loads at `$3000-$35B3`, which
-overlaps `DUP.SYS`, so it can't be loaded from the DOS menu with `L`.
+with DOS 2.5, and only as `AUTORUN.SYS`: it loads at `$3000-$3341` and uses a
+buffer up to `$3746`, which overlaps `DUP.SYS`, so it can't be loaded from the
+DOS menu with `L`.
+
+**v2** moves the XL RAM disk out of the middle of memory, protects it, and
+makes `FREE SECTORS` accurate (see below). **v1.0.0** is the plain
+automation of the letter's steps, with the disk at `$4000-$7FFF`.
 
 ## Building
 
@@ -63,10 +70,12 @@ the boot sectors.
 |`make run`    | Boots `xlramdisk.atr` in atari800 emulator|
 |`make test`|Runs headless emulator test (see `test/`)|
 
-`make test` appends `test/harness.s` to `AUTORUN.SYS` as an INIT segment. The
-harness runs the setup, checks `$070A`/`$153F`, compares the length and checksum
-of `D1:DUP.SYS` with `D8:DUP.SYS`, and lists `D8:`. It writes all of that to
-`D1:RESULT.BIN`, which `test/check.py` verifies.
+`make test` appends `test/harness.s` to `AUTORUN.SYS` as an INIT segment and
+boots it twice in atari800, once as an 800XL and once as a 130XE. The harness
+runs the setup, compares `D1:DUP.SYS` with `D8:DUP.SYS`, checks the memory
+layout, simulates a SYSTEM RESET, opens GRAPHICS 8, tries to overfill `D8:`,
+and lists `D8:`. It writes all of that to `D1:RESULT.BIN`, which
+`test/check.py` verifies.
 
 ## What the program actually does
 
@@ -88,34 +97,44 @@ IOCB #2. This is needed because of how DOS 2.5 behaves when you type `DOS`:
 it tries to open `D8:MEM.SAV` on IOCB #2 and then closes IOCB #2 even though
 that open failed. The file system then acts on whatever state the last file
 written through IOCB #2 left behind. Without the extra open/close, that close
-writes "sector 0" (`$4000`) and the DUP.SYS directory entry, so DUP.SYS lists
+writes "sector 0" and the DUP.SYS directory entry, so DUP.SYS lists
 as `085` sectors instead of `042`. `make test` replays this sequence to check
 for it.
 
-## Where the RAM disk lives, and why it's in the middle of memory
+## Where the RAM disk lives on an 800XL
 
 DOS 2.5's RAM disk is written for the 130XE. The 130XE has 64K of extra RAM
 that appears in banks of 16K, all through one window at `$4000-$7FFF`; DOS
 picks a bank by writing to PORTB (`$D301`). A stock 800XL has no extra banks,
-so the bank select does nothing and every "bank" is just the ordinary main
-RAM at `$4000-$7FFF`.
+so the bank select does nothing and every "bank" is just the same 16K of main
+RAM.
 
-Sector N is stored at `$4000 + (N mod 128) * 128`. Sectors 360-368 (the
-free-sector map and directory) therefore land at `$7400-$7C7F`, the same place
-as sectors 104-112. Files are given sectors from 4 upward, so only sectors
-4-103 (**100 sectors**, about 12.5 KB) are safe; sector 104 is the
-free-sector map itself, and from there on a file overwrites the directory.
-(The letter's "around 101" and the boot message's "about 101" are
-approximate.) DOS still reports 499 free (457 after `DUP.SYS`)
-because it thinks it is on a 130XE.
+DOS stores sector N at `$4000 + (N mod 128) * 128`. On an XL that causes three
+problems, and v2 fixes each one:
+
+| Problem with the unpatched RAM disk (v1) | What v2 does |
+|---|---|
+| The disk sits at `$4000-$7FFF`, in the middle of free RAM, where BASIC programs, screens and buffers overwrite it without any error. | Patches the sector address calculation in DOS (15 bytes at `$1496`) so the disk lives at **`$6000-$9FFF`**, directly below BASIC, and drops the useless bank select. |
+| Nothing reserves that memory. | Lowers RAMTOP and RAMSIZ to `$60` and reopens the screen below the disk, so MEMTOP, `FRE(0)` and every GRAPHICS mode stay below `$6000`. |
+| The OS recalculates the top of RAM on every SYSTEM RESET. | Patches DOS's own reset routine (`$1540`) to call a 55-byte hook at `$6040` that lowers RAMTOP again and reopens the screen. It lives in the space of sector 0, which DOS never uses. Because DOS's routine is patched, rather than DOSINI, this works even when RESET is pressed inside DUP. |
+| Sectors 360-368 (free-sector map and directory) share memory with sectors 104-112, and DOS reports 499 free sectors. | Rewrites the free-sector map after formatting, so only the **115 sectors** that are really usable (4-103 and 113-127) are marked free. DOS reports the true free space and stops with error 162 (disk full) instead of overwriting the directory. |
+
+Before patching, the program checks that the bytes it replaces are the ones
+in DOS 2.5. If they aren't, it prints `RAMDISK: NOT DOS 2.5, D8: NOT SET UP`
+and changes nothing.
+
+On a **130XE**, or any XL with 130XE-compatible extended RAM, the program
+detects the extra banks and doesn't patch anything: DOS's RAM disk works as
+designed, with all 499 sectors in extended RAM and main memory untouched.
 
 ## Caveats
 
-- **The RAM disk shares `$4000-$7FFF` with everything else.** Any program,
-  screen or buffer in that range overwrites `D8:`, and nothing reports an error.
-- **Space:** 100 safe sectors in total. `DUP.SYS` takes 42, which leaves
-  **58 sectors (~7 KB)** for your own files. DOS doesn't know about this
-  limit, so it won't stop you from going past it.
+- **Memory:** on an 800XL, `$6000-$9FFF` (16K) belongs to `D8:`. With BASIC,
+  `FRE(0)` shows about 15K instead of 32K. Programs that respect MEMTOP are
+  safe; programs that ignore it and use `$6000-$9FFF` directly will corrupt
+  `D8:`, and nothing reports an error.
+- **Space:** 115 sectors in total. `DUP.SYS` takes 42, which leaves
+  **73 sectors (~9 KB)** for your own files.
 - **Power-off and cold start:** `D8:` is lost at power-off, and DOS turns
   drive 8 off again on a cold start. `AUTORUN.SYS` rebuilds it at every boot
   with only `DUP.SYS` on it. Copy anything you want to keep to `D1:` first.
@@ -125,13 +144,14 @@ because it thinks it is on a 130XE.
 Keeping source and object files on `D8:` makes loads, saves and assemblies
 much faster. With a cartridge assembler such as MAC/65:
 
-- **Source in memory:** the assembler keeps your source in RAM, starting low
-  and growing upward. Once it gets past `$4000` it starts overwriting `D8:`.
-  Small programs are fine; with big ones, keep an eye on where the source ends.
+- **Source in memory:** the assembler keeps your source between MEMLO and
+  MEMTOP, so on an 800XL it stays below the disk automatically. You have about
+  15K less room for source than without `D8:`.
 - **Assembled code:** don't assemble to memory, or load and run code, at
-  `$4000-$7FFF`. Put code below `$4000` or at `$8000` and above.
-  `$8000-$9BFF` is free with a cartridge in.
-- **Programs you test:** graphics screens, player/missile graphics and buffers
-  in `$4000-$7FFF` will corrupt `D8:` too.
+  `$6000-$9FFF` on an 800XL. Put it below MEMTOP (about `$5C00` with a text
+  screen), above the end of your source.
+- **Programs you test:** graphics screens opened through the OS are placed
+  below the disk. Player/missile graphics, display lists and buffers at fixed
+  addresses in `$6000-$9FFF` will corrupt `D8:`.
 - **Workflow:** keep master copies on `D1:`, copy the source you're working
   on to `D8:`, and save it back to `D1:` when you're done.
