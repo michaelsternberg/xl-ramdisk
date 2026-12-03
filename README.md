@@ -5,24 +5,14 @@
 In the Reader Comment section of
 [*A.N.A.L.O.G. Computing* issue #35](https://archive.org/details/analog-computing-magazine-35/page/n5/mode/1up)
 (October 1985), reader Larry Nocella described how to use the Atari DOS 2.5
-RAM disk (`D8:`), which was written for the 130XE, on a stock 64K **800XL**.
-After booting DOS 2.5 with BASIC, you:
-
-1. `POKE 1802,PEEK(1802)+128`, then go to DOS
-2. Binary load `RAMDISK.COM`
-3. Format drive 8
-4. Write DOS files to drive 8
-5. Delete `D8:DOS.SYS` (optional, to save space)
-6. Back in BASIC, `POKE 5439,56`
-
-After that, DOS loads `DUP.SYS` from `D8:`, so typing `DOS` brings up the menu
-instantly.
-
-The original letter:
+RAM disk (`D8:`), which was written for the 130XE, on a stock 64K **800XL**:
 
 [![Larry Nocella, "RAMDISK for the 800XL", Reader Comment, A.N.A.L.O.G. Computing #35](docs/analog35-reader-comment.png)](https://archive.org/details/analog-computing-magazine-35/page/n5/mode/1up)
 
-XLRAMDISK encapsulates all of those steps in one `AUTORUN.SYS`, so the RAM disk
+Once it's set up, DOS loads `DUP.SYS` from `D8:`, so typing `DOS` brings up
+the menu instantly.
+
+XLRAMDISK encapsulates all of the letter's steps in one `AUTORUN.SYS`, so the RAM disk
 is set up automatically every time the disk boots. Since v2 it also moves the
 disk to the top of memory on an 800XL, protects it from BASIC, the screen and
 SYSTEM RESET, and reports the free space correctly.
